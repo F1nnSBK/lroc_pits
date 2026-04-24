@@ -51,10 +51,6 @@ def get_img_url_via_metadata(product_id):
     return None, None
 
 def download_image(url, save_path):
-    if not save_path.upper().endswith(".IMG"):
-        save_path = save_path + ".IMG"
-
-    save_path = save_path.replace(".IMG.IMG", ".IMG")
     try:
         response = requests.get(url, stream=True, verify=False)
         total_size = int(response.headers.get('content-length', 0))
