@@ -21,11 +21,6 @@ def get_img_url_via_metadata(product_id):
     try:
         response = requests.get(BASE_URL, params=params, verify=False, timeout=15)
         
-        print(f"\n--- NASA API RESPONSE LOG FÜR {product_id} ---")
-        print(f"Status Code: {response.status_code}")
-        print(f"Raw XML (erste 500 Zeichen):\n{response.text[:500]}")
-        print("--------------------------------------------------")
-        
         if response.status_code != 200:
             return None, None
             
@@ -40,10 +35,12 @@ def get_img_url_via_metadata(product_id):
             label_url = product.get('LabelURL')
             if label_url:
                 img_url = re.sub(r"\.(xml|lbl)$", ".IMG", label_url, flags=re.IGNORECASE)
-                product_name = product.get('Product_name', product_id)
                 
-                print(f"✔ Treffer für {product_id} -> {product_name}")
-                return img_url, product_name
+                raw_name = product.get('Product_name', product_id)
+                clean_name = re.sub(r"\.IMG$", "", raw_name, flags=re.IGNORECASE)
+                
+                print(f"✔ Treffer für {product_id} -> {clean_name}")
+                return img_url, clean_name
                 
     except Exception as e:
         print(f"API Fehler bei {product_id}: {e}")
