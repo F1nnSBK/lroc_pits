@@ -1,65 +1,74 @@
 import requests
 import xmltodict
-import pandas as pd
 import os
+import re
+import urllib3
+from tqdm import tqdm
 
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 BASE_URL = "https://oderest.rsl.wustl.edu/live2/"
 
-
-def fetch_lroc_metadata(query_params):
-    """
-    Sendet eine Anfrage an die NASA ODE API und gibt die Daten als Dictionary zurück.
-    """
-    headers = {
-        "User-Agent": "Mozilla/5.0",
-        "Accept": "application/xml",
+def get_img_url_via_metadata(product_id):
+    params = {
+        "query": "product",
+        "results": "m",
+        "ihid": "LRO",
+        "iid": "LROC",
+        "productid": f"*{product_id}*" 
     }
     
     try:
-        print(f"Starte Abfrage für: {query_params.get('westernlongitude') or query_params.get('productid')}...")
+        response = requests.get(BASE_URL, params=params, verify=False, timeout=15)
         
-        response = requests.get(BASE_URL, headers=headers, params=query_params, verify=False)
+        print(f"\n--- NASA API RESPONSE LOG FÜR {product_id} ---")
+        print(f"Status Code: {response.status_code}")
+        print(f"Raw XML (erste 500 Zeichen):\n{response.text[:500]}")
+        print("--------------------------------------------------")
         
-        if response.status_code == 200:
-            data_dict = xmltodict.parse(response.text)
+        if response.status_code != 200:
+            return None, None
             
-            if 'Status' in data_dict.get('ODE', {}) and data_dict['ODE']['Status'] == 'ERROR':
-                print("NASA-Server meldet Logik-Fehler:", data_dict['ODE'].get('Error'))
-                return None
+        data = xmltodict.parse(response.text)
+        
+        if 'ODEResults' in data and 'Products' in data['ODEResults'] and data['ODEResults']['Products']:
+            product = data['ODEResults']['Products']['Product']
+            
+            if isinstance(product, list):
+                product = product[0]
+            
+            label_url = product.get('LabelURL')
+            if label_url:
+                img_url = re.sub(r"\.(xml|lbl)$", ".IMG", label_url, flags=re.IGNORECASE)
+                product_name = product.get('Product_name', product_id)
                 
-            print("DURCHBRUCH! Metadaten erfolgreich empfangen.")
-            return data_dict
-        else:
-            print(f"Fehler: Status Code {response.status_code}")
-            return None
-            
+                print(f"✔ Treffer für {product_id} -> {product_name}")
+                return img_url, product_name
+                
     except Exception as e:
-        print(f"Netzwerk-Fehler: {e}")
-        return None
-    
+        print(f"API Fehler bei {product_id}: {e}")
+        
+    return None, None
 
-def get_download_urls(product_id):
-    """
-    Holt die direkten URLs für .IMG und .LBL Dateien basierend auf einer Product ID.
-    """
-    params = {
-        "query": "product",
-        "results": "f",
-        "ihid": "LRO",
-        "iid": "LROC",
-        "productid": product_id
-    }
-    
-    data = fetch_lroc_metadata(params)
-    files = []
-    if data and 'ODE' in data and 'Products' in data['ODE']:
-        product = data['ODE']['Products']['Product']
-        file_list = product.get('Product_Files', {}).get('Product_File', [])
-        for f in file_list:
-            files.append({
-                'URL': f['URL'],
-                'Type': f['Type'],
-                'FileName': f['FileName']
-            })
-    return files
+def download_image(url, save_path):
+    if not save_path.upper().endswith(".IMG"):
+        save_path = save_path + ".IMG"
+
+    save_path = save_path.replace(".IMG.IMG", ".IMG")
+    try:
+        response = requests.get(url, stream=True, verify=False)
+        total_size = int(response.headers.get('content-length', 0))
+        with open(save_path, "wb") as f, tqdm(
+            desc=os.path.basename(save_path),
+            total=total_size,
+            unit='iB',
+            unit_scale=True,
+            unit_divisor=1024,
+        ) as bar:
+            for data in response.iter_content(chunk_size=1024):
+                size = f.write(data)
+                bar.update(size)
+        return True
+    except Exception as e:
+        print(f"Fehler beim Download: {e}")
+        return False
